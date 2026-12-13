@@ -105,12 +105,18 @@
     }
     $('reloadBtn').onclick = startHub;
 
-    // Talk to the hub page (it lives inside Google's own frames, so we try each one)
+    // Talk to the hub page. Apps Script puts the page two frames deep (sandbox frame, then the page itself),
+    // so we reply straight to the frame that spoke to us, and also try every nested frame as a backup.
+    var hubSource = null;
+    function sendDown(win, msg, depth) {
+      if (!win || depth > 3) return;
+      try { win.postMessage(msg, '*'); } catch (e) {}
+      try { for (var i = 0; i < win.frames.length; i++) sendDown(win.frames[i], msg, depth + 1); } catch (e) {}
+    }
     function tellHub(type) {
-      try {
-        var w = hub.contentWindow;
-        for (var i = 0; i < w.frames.length; i++) w.frames[i].postMessage({ type: type }, '*');
-      } catch (e) {}
+      var msg = { type: type };
+      if (hubSource) { try { hubSource.postMessage(msg, '*'); } catch (e) {} }
+      try { sendDown(hub.contentWindow, msg, 0); } catch (e) {}
     }
 
     function isGoogleOrigin(o) {
@@ -121,6 +127,7 @@
       if (!isGoogleOrigin(e.origin)) return;
       var d = e.data || {};
       if (d.type === 'hub-ready') {
+        hubSource = e.source;
         hubReady = true;
         clearTimeout(slowTimer);
         $('hubStatus').classList.add('done');
